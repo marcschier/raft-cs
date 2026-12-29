@@ -238,7 +238,9 @@ public sealed class RaftNodeCustomStorageTests
 
         await node.DisposeAsync();
 
-        Task finished = await Task.WhenAny(request, Task.Delay(TimeSpan.FromSeconds(10)));
+        using var delayCancellation = new CancellationTokenSource();
+        Task finished = await Task.WhenAny(request, Task.Delay(TimeSpan.FromSeconds(10), delayCancellation.Token));
+        delayCancellation.Cancel();
         await Assert.That(finished).IsSameReferenceAs(request);
         await Assert.That(request.IsFaulted).IsTrue();
         await Assert.That(request.Exception!.InnerException).IsTypeOf<ObjectDisposedException>();
