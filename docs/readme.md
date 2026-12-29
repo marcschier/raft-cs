@@ -27,7 +27,7 @@ Raft lets a cluster of nodes agree on an ordered log of commands and survive the
 | Leadership transfer | ✅ |
 | Push observation of leadership/role and committed membership | ✅ |
 | Replaceable transport (in-memory + NanoMsg) with batched sends | ✅ |
-| TFMs: `netstandard2.0`, `netstandard2.1`, `net8.0`, `net9.0`, `net10.0` | ✅ |
+| TFMs: `netstandard2.0`, `netstandard2.1`, `net8.0`, `net9.0`, `net10.0`, `net11.0` | ✅ |
 | NativeAOT (net8+) | ✅ |
 | Behavioral parity vs tikv/raft-rs | ✅ |
 

@@ -15,7 +15,7 @@ A pure-managed, **NativeAOT-ready** implementation of the **[Raft consensus algo
 - **Replaceable everything**: the `IRaftStorage` and `IRaftTransport` abstractions ship with an in-memory + file (WAL) store and an in-memory + NanoMsg (NNG/nanomsg) transport.
 - **Fast**: `readonly struct`/`readonly ref struct` building blocks, `Span<byte>`/`BinaryPrimitives`/`stackalloc` codecs, `ArrayPool` framing, an `Inflights` ring buffer, and no LINQ on hot paths.
 - **NativeAOT & trimming clean** on .NET 8/9/10 — the library is annotated `IsAotCompatible`, and the test suite itself runs as a NativeAOT binary.
-- **Broad reach**: targets `netstandard2.0`, `netstandard2.1`, `net8.0`, `net9.0`, `net10.0` (polyfilled on older runtimes).
+- **Broad reach**: targets `netstandard2.0`, `netstandard2.1`, `net8.0`, `net9.0`, `net10.0`, and `net11.0` (polyfilled on older runtimes).
 - **Verified against raft-rs**: a behavioral-parity harness drives both implementations through identical scenarios and compares the committed logs.
 
 ## 📦 Install
@@ -62,6 +62,8 @@ await foreach (var command in node.Committed.ReadAllAsync())
 See [`samples/Raft.Samples`](samples/Raft.Samples) for a runnable three-node demo.
 
 ## 🛠️ Build & test
+
+Use the .NET 11 SDK to build and install the .NET 8, 9, 10, and 11 runtimes to run every test target.
 
 ```shell
 dotnet build Raft.slnx -c Release
