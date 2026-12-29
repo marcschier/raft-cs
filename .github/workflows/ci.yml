@@ -34,6 +34,7 @@ jobs:
             8.0.x
             9.0.x
             10.0.x
+            11.0.x
 
       - name: Restore
         run: dotnet restore Raft.slnx
@@ -52,6 +53,10 @@ jobs:
 
       - name: Test
         run: dotnet test --solution Raft.slnx -c Release --no-build
+
+      - name: Validate release packages
+        if: runner.os == 'Linux'
+        run: dotnet pack Raft.slnx -c Release --no-build -o artifacts
 
   aot-test:
     name: aot test (${{ matrix.os }})
@@ -77,22 +82,28 @@ jobs:
             8.0.x
             9.0.x
             10.0.x
+            11.0.x
 
       - name: Install NativeAOT prerequisites (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
 
       - name: Publish test suite as NativeAOT
-        run: >
-          dotnet publish tests/Raft.Tests/Raft.Tests.csproj
-          -c Release -f net10.0 -r ${{ matrix.rid }} -p:AotTest=true
+        shell: bash
+        run: |
+          for framework in net10.0 net11.0; do
+            dotnet publish tests/Raft.Tests/Raft.Tests.csproj \
+              -c Release -f "$framework" -r ${{ matrix.rid }} -p:AotTest=true
+          done
 
       - name: Run native test binary
         shell: bash
         run: |
-          exe="tests/Raft.Tests/bin/Release/net10.0/${{ matrix.rid }}/publish/Raft.Tests"
-          if [ "${{ runner.os }}" = "Windows" ]; then exe="${exe}.exe"; fi
-          "$exe"
+          for framework in net10.0 net11.0; do
+            exe="tests/Raft.Tests/bin/Release/$framework/${{ matrix.rid }}/publish/Raft.Tests"
+            if [ "${{ runner.os }}" = "Windows" ]; then exe="${exe}.exe"; fi
+            "$exe"
+          done
 
   coverage:
     name: coverage gate
@@ -108,6 +119,7 @@ jobs:
             8.0.x
             9.0.x
             10.0.x
+            11.0.x
 
       - name: Test core with coverage
         run: >
@@ -123,7 +135,7 @@ jobs:
 
       - name: Merge coverage from both suites
         run: |
-          dotnet tool install dotnet-reportgenerator-globaltool --version 5.5.11 --tool-path "$RUNNER_TEMP/reportgenerator"
+          dotnet tool install dotnet-reportgenerator-globaltool --version 5.6.5 --tool-path "$RUNNER_TEMP/reportgenerator"
           "$RUNNER_TEMP/reportgenerator/reportgenerator" \
             "-reports:artifacts/coverage/*.cobertura.xml" \
             "-targetdir:artifacts/coverage/merged" \
@@ -150,6 +162,7 @@ jobs:
             8.0.x
             9.0.x
             10.0.x
+            11.0.x
 
       - name: Install Rust toolchain
         run: rustup toolchain install stable --profile minimal
@@ -181,6 +194,7 @@ jobs:
             8.0.x
             9.0.x
             10.0.x
+            11.0.x
 
       - name: Run benchmarks (smoke)
         run: >
@@ -200,12 +214,9 @@ jobs:
         with:
           fetch-depth: 0   # Nerdbank.GitVersioning needs full history + tags
 
-      - uses: actions/setup-dotnet@v6.0.0
+      - uses: actions/setup-dotnet@v6.1.0
         with:
-          dotnet-version: |
-            8.0.x
-            9.0.x
-            10.0.x
+          dotnet-version: '11.0.x'
 
       - name: Pack
         run: |
@@ -214,11 +225,45 @@ jobs:
           dotnet pack src/Raft.Transport.NanoMsg/Raft.Transport.NanoMsg.csproj -c Release -o artifacts
           dotnet pack src/Raft.Storage.File/Raft.Storage.File.csproj -c Release -o artifacts
 
-      - name: List packages
-        run: ls -l artifacts
+      - name: Verify package inventory and framework assets
+        shell: bash
+        env:
+          VERSION_TAG: ${{ github.ref_name }}
+        run: |
+          version="${VERSION_TAG#v}"
+          packages=(artifacts/*.nupkg)
+          test "${#packages[@]}" -eq 4
+          for id in RaftCs RaftCs.Transport RaftCs.Transport.NanoMsg RaftCs.Storage.File; do
+            package="artifacts/$id.$version.nupkg"
+            entries=$(unzip -Z1 "$package")
+            assembly="${id/RaftCs/Raft}"
+            for framework in netstandard2.0 netstandard2.1 net8.0 net9.0 net10.0 net11.0; do
+              grep -Fx "lib/$framework/$assembly.dll" <<< "$entries"
+            done
+            echo "Verified $package for all six frameworks"
+          done
 
       - name: Push to GitHub Packages
         run: >
           dotnet nuget push "artifacts/*.nupkg"
           --source https://nuget.pkg.github.com/marcschier/index.json
           --api-key ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify published GitHub Packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_TAG: ${{ github.ref_name }}
+        run: |
+          version="${VERSION_TAG#v}"
+          auth="Authorization: Bearer ${GH_TOKEN}"
+          base=$(curl -fsSL -H "$auth" https://nuget.pkg.github.com/marcschier/index.json \
+            | jq -er 'first(.resources[] | select(."@type"=="PackageBaseAddress/3.0.0") | ."@id")')
+          base=${base%/}
+          for id in RaftCs RaftCs.Transport RaftCs.Transport.NanoMsg RaftCs.Storage.File; do
+            lower="${id,,}"
+            curl -fsSL --retry 5 --retry-all-errors --retry-max-time 60 -H "$auth" \
+              "$base/$lower/$version/$lower.$version.nupkg" -o "$RUNNER_TEMP/$lower.nupkg"
+            cmp "artifacts/$id.$version.nupkg" "$RUNNER_TEMP/$lower.nupkg"
+            echo "Verified $id $version on GitHub Packages against the built package"
+          done
